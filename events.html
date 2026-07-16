@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LP 알림 기사 조회</title>
+<style>
+  :root{ --navy:#0F243E; --line:#d7dee8; --bg:#f4f6f9; --danger:#b23b3b; --ok:#2e7d55; --muted:#7a8698; }
+  *{ box-sizing:border-box; }
+  body{ margin:0; font-family:'맑은 고딕','Malgun Gothic',system-ui,sans-serif; color:#1a2330; background:var(--bg); }
+  header{ position:sticky; top:0; z-index:5; background:var(--navy); color:#fff; padding:12px 18px; display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  header h1{ font-size:17px; margin:0; font-weight:700; }
+  header .sp{ flex:1; }
+  #state{ font-size:12.5px; opacity:.95; }
+  .hbtn{ font-family:inherit; font-size:13px; border:1px solid #3a5b85; border-radius:6px; padding:7px 12px; cursor:pointer; background:#25456e; color:#fff; }
+  .hbtn:hover{ background:#31527d; }
+  main{ max-width:1000px; margin:0 auto; padding:16px 18px 60px; }
+  .controls{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:14px; }
+  .tab{ font-family:inherit; font-size:13px; border:1px solid var(--line); background:#fff; color:#33465e; border-radius:16px; padding:6px 13px; cursor:pointer; }
+  .tab.on{ background:var(--navy); color:#fff; border-color:var(--navy); }
+  .controls input[type=text]{ flex:1; min-width:160px; font-family:inherit; font-size:13px; padding:8px 10px; border:1px solid var(--line); border-radius:7px; }
+  .chk{ font-size:13px; color:#33465e; display:inline-flex; align-items:center; gap:5px; cursor:pointer; user-select:none; }
+  .count{ font-size:12.5px; color:var(--muted); margin:2px 2px 12px; }
+  .item{ background:#fff; border:1px solid var(--line); border-left:4px solid var(--navy); border-radius:9px; padding:11px 14px; margin-bottom:9px; }
+  .item.rej{ border-left-color:#c9ced6; background:#fbfbfc; }
+  .item .top{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:3px; }
+  .badge{ font-size:11px; font-weight:700; padding:2px 8px; border-radius:10px; background:#eaf0f7; color:var(--navy); white-space:nowrap; }
+  .status{ font-size:11px; font-weight:700; padding:2px 8px; border-radius:10px; }
+  .status.a{ background:#e2f2ea; color:var(--ok); } .status.r{ background:#f2e7e7; color:var(--danger); }
+  .item a.title{ font-size:14.5px; font-weight:700; color:#16233a; text-decoration:none; line-height:1.4; }
+  .item a.title:hover{ text-decoration:underline; }
+  .item .meta{ font-size:12px; color:var(--muted); margin:3px 0; }
+  .item .sum{ font-size:13px; color:#3a4657; line-height:1.55; }
+  .sev{ font-size:11px; font-weight:700; padding:1px 7px; border-radius:9px; }
+  .sev.high{ background:#fbe4e4; color:#a12a2a; } .sev.med{ background:#fdeede; color:#a5641b; } .sev.low{ background:#fdf6dd; color:#8a7415; }
+  #msg{ font-size:14px; color:var(--muted); padding:30px 2px; }
+  .hidden{ display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📰 LP 알림 기사 조회</h1>
+  <span id="state">불러오는 중…</span>
+  <span class="sp"></span>
+  <button class="hbtn" id="btnReload">새로고침</button>
+</header>
+
+<main>
+  <div class="controls">
+    <button class="tab on" data-cat="ALL">전체</button>
+    <button class="tab" data-cat="DOMINUS_PR">🚨 도미누스</button>
+    <button class="tab" data-cat="RFP_PREANNOUNCE">📢 출자 예고</button>
+    <button class="tab" data-cat="OCIO_MANDATE">🏛 OCIO</button>
+    <button class="tab" data-cat="RFP_BOARD">📋 공고 게시판</button>
+    <button class="tab" data-cat="LP_PERSONNEL">👤 LP 인사</button>
+    <label class="chk"><input type="checkbox" id="onlyAlert" checked> 알림된 것만</label>
+    <input type="text" id="q" placeholder="제목·LP·요약 검색">
+  </div>
+  <div class="count" id="count"></div>
+  <div id="list"></div>
+  <div id="msg" class="hidden"></div>
+</main>
+
+<script>
+const WORKER = "https://lp-filter-worker.kevinsjwon.workers.dev";
+const CAT = {
+  DOMINUS_PR:{label:"🚨 도미누스", cls:""},
+  RFP_PREANNOUNCE:{label:"📢 출자 예고", cls:""},
+  OCIO_MANDATE:{label:"🏛 OCIO", cls:""},
+  RFP_BOARD:{label:"📋 공고 게시판", cls:""},
+  LP_PERSONNEL:{label:"👤 LP 인사", cls:""},
+};
+let EVENTS=[], curCat="ALL";
+
+function fmtDate(e){
+  const p=e.published||"";
+  if(/^\d{8}$/.test(p)) return p.slice(0,4)+"."+p.slice(4,6)+"."+p.slice(6,8);
+  return (e.ts||"").slice(0,10).replace(/-/g,".");
+}
+function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+async function load(){
+  document.getElementById("state").textContent="불러오는 중…";
+  const r=await fetch(WORKER+"/events"); const j=await r.json();
+  if(!j.ok) throw new Error(j.error||"조회 실패");
+  EVENTS=j.events||[];
+  document.getElementById("state").textContent="총 "+EVENTS.length+"건";
+  render();
+}
+function render(){
+  const onlyAlert=document.getElementById("onlyAlert").checked;
+  const q=document.getElementById("q").value.trim().toLowerCase();
+  let rows=EVENTS.filter(e=>{
+    if(curCat!=="ALL" && e.category!==curCat) return false;
+    const v=e.verdict||{};
+    if(onlyAlert && !v.alert) return false;
+    if(q){
+      const hay=(e.title+" "+(v.lp||"")+" "+(v.person||"")+" "+(v.summary||"")+" "+(e.media||"")).toLowerCase();
+      if(!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  document.getElementById("count").textContent=rows.length+"건 표시"+(onlyAlert?" (알림된 것만)":" (기각 포함)");
+  const list=document.getElementById("list");
+  if(!rows.length){ list.innerHTML=""; const m=document.getElementById("msg"); m.classList.remove("hidden"); m.textContent="표시할 항목이 없습니다."; return; }
+  document.getElementById("msg").classList.add("hidden");
+  list.innerHTML=rows.map(e=>{
+    const v=e.verdict||{};
+    const c=CAT[e.category]||{label:e.category};
+    const alert=!!v.alert;
+    const sev=v.severity?`<span class="sev ${esc(v.severity)}">심각도 ${esc(v.severity)}</span>`:"";
+    const who=[v.lp,v.person&&(v.person+(v.role?" "+v.role:"")+(v.direction?" ("+v.direction+")":"")),v.expected_timing&&("예상 "+v.expected_timing)].filter(Boolean).map(esc).join(" · ");
+    const title=e.url?`<a class="title" href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.title)}</a>`:`<span class="title">${esc(e.title)}</span>`;
+    return `<div class="item ${alert?"":"rej"}">
+      <div class="top">
+        <span class="badge">${esc(c.label)}</span>
+        <span class="status ${alert?"a":"r"}">${alert?"✅ 알림":"✗ 기각"}</span>
+        ${sev}
+      </div>
+      ${title}
+      ${who?`<div class="meta">${who}</div>`:""}
+      ${v.summary?`<div class="sum">${esc(v.summary)}</div>`:""}
+      <div class="meta">${esc(e.media||e.source||"")} · ${esc(fmtDate(e))}</div>
+    </div>`;
+  }).join("");
+}
+function fail(m){ document.getElementById("state").textContent="오류"; const el=document.getElementById("msg"); el.classList.remove("hidden"); el.textContent=m; }
+
+document.querySelectorAll(".tab").forEach(t=>t.onclick=()=>{
+  document.querySelectorAll(".tab").forEach(x=>x.classList.remove("on")); t.classList.add("on");
+  curCat=t.dataset.cat; render();
+});
+document.getElementById("onlyAlert").onchange=render;
+document.getElementById("q").oninput=render;
+document.getElementById("btnReload").onclick=async()=>{ try{ await load(); }catch(e){ fail("실패: "+e.message); } };
+(async()=>{ try{ await load(); }catch(e){ fail("불러오기 실패: "+String(e.message||e)); } })();
+</script>
+</body>
+</html>
