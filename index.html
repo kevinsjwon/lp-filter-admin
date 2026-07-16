@@ -11,10 +11,9 @@
   header{ position:sticky; top:0; z-index:5; background:var(--navy); color:#fff; padding:12px 18px; display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
   header h1{ font-size:17px; margin:0; font-weight:700; }
   header .sp{ flex:1; }
-  header button, .btn{ font-family:inherit; font-size:13px; border:0; border-radius:6px; padding:7px 12px; cursor:pointer; }
-  .hbtn{ background:#25456e; color:#fff; border:1px solid #3a5b85; }
+  .hbtn{ font-family:inherit; font-size:13px; border:1px solid #3a5b85; border-radius:6px; padding:7px 12px; cursor:pointer; background:#25456e; color:#fff; }
   .hbtn:hover{ background:#31527d; }
-  #tokState{ font-size:12.5px; opacity:.95; }
+  #state{ font-size:12.5px; opacity:.95; }
   main{ max-width:1120px; margin:0 auto; padding:18px; }
   .intro{ font-size:13px; color:#5a6675; margin:2px 0 16px; line-height:1.6; }
   .intro code{ background:#e7ecf3; padding:1px 6px; border-radius:4px; }
@@ -32,49 +31,26 @@
   .addrow button{ background:var(--navy); color:#fff; border:0; border-radius:6px; padding:0 13px; font-size:13px; cursor:pointer; }
   .addrow button:hover{ background:var(--navy2); }
   .count{ font-weight:400; color:#9aa6b6; font-size:11.5px; }
-  /* 토큰 설정 화면 */
-  #setup{ max-width:640px; margin:40px auto; background:#fff; border:1px solid var(--line); border-radius:12px; padding:26px 28px; }
-  #setup h2{ margin:0 0 6px; color:var(--navy); }
-  #setup ol{ font-size:13.5px; line-height:1.9; color:#374252; padding-left:20px; }
-  #setup a{ color:#1b5fbf; }
-  #setup input{ width:100%; font-family:inherit; font-size:13px; padding:10px; border:1px solid var(--line); border-radius:7px; margin-top:6px; }
-  #setup .save{ margin-top:12px; background:var(--navy); color:#fff; border:0; border-radius:7px; padding:10px 18px; font-size:14px; cursor:pointer; }
-  .hidden{ display:none !important; }
-  /* 토스트 */
+  #msg{ max-width:1120px; margin:40px auto; padding:0 18px; font-size:14px; color:#5a6675; }
   #toast{ position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:#222c3a; color:#fff; padding:10px 18px; border-radius:8px; font-size:13px; opacity:0; transition:opacity .2s; pointer-events:none; z-index:20; max-width:90%; }
-  #toast.show{ opacity:.96; }
-  #toast.ok{ background:var(--ok); } #toast.err{ background:var(--danger); }
-  .busy{ opacity:.5; pointer-events:none; }
+  #toast.show{ opacity:.96; } #toast.ok{ background:var(--ok); } #toast.err{ background:var(--danger); }
+  .busy{ opacity:.55; pointer-events:none; }
+  .hidden{ display:none !important; }
 </style>
 </head>
 <body>
 <header>
   <h1>🛠 LP 필터 관리자</h1>
-  <span id="tokState">토큰 확인 중…</span>
+  <span id="state">불러오는 중…</span>
   <span class="sp"></span>
   <button class="hbtn" id="btnReload">새로고침</button>
-  <button class="hbtn" id="btnToken">토큰 변경</button>
 </header>
 
-<!-- 토큰 설정 -->
-<section id="setup" class="hidden">
-  <h2>처음 한 번 · GitHub 토큰 등록</h2>
-  <p style="font-size:13.5px;color:#5a6675">이 페이지가 비공개 저장소의 <code>filters.yaml</code> 을 읽고 저장하려면 본인 GitHub 토큰이 필요합니다. 토큰은 <b>이 브라우저에만 저장</b>되며 외부로 전송되지 않습니다.</p>
-  <ol>
-    <li><a id="patLink" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">여기서 Fine-grained 토큰 생성</a> 클릭</li>
-    <li><b>Repository access</b> → <i>Only select repositories</i> → <code>lp-monitor-alerts</code> 선택</li>
-    <li><b>Permissions</b> → <i>Repository permissions</i> → <b>Contents</b> 를 <b>Read and write</b> 로 설정</li>
-    <li>맨 아래 <b>Generate token</b> → 생성된 토큰(<code>github_pat_…</code>)을 복사해 아래에 붙여넣기</li>
-  </ol>
-  <input id="tokenInput" type="password" placeholder="github_pat_... 붙여넣기" autocomplete="off">
-  <button class="save" id="btnSaveToken">저장하고 시작</button>
-  <p id="setupErr" style="color:var(--danger);font-size:13px;margin-top:10px"></p>
-</section>
+<div id="msg" class="hidden"></div>
 
-<!-- 편집 화면 -->
 <main id="app" class="hidden">
   <div class="intro">
-    저장소 <code id="repoLabel"></code> · 단어를 추가하거나 <b>×</b> 로 제거하면 <b>즉시 자동 커밋</b>됩니다.
+    단어를 추가(입력 후 Enter)하거나 <b>×</b> 로 제거하면 <b>즉시 자동 저장</b>됩니다. 별도 로그인·토큰이 필요 없습니다.
     LP 기관 명단은 여기가 아니라 <code>lp_universe.json</code> 에서 관리합니다.
   </div>
   <div id="lists"></div>
@@ -83,10 +59,9 @@
 <div id="toast"></div>
 
 <script>
-// ── 설정(고정) ──
-const OWNER="kevinsjwon", REPO="lp-monitor-alerts", BRANCH="main";
-const PATH="lp_monitor/alerts/filters.yaml";
-const API=`https://api.github.com/repos/${OWNER}/${REPO}/contents/${PATH}`;
+// ── 백엔드(Cloudflare Worker) 주소 — 배포 후 채워짐 ──
+const WORKER = "https://lp-filter-worker.kevinsjwon.workers.dev";
+
 const GROUPS=[
   ["① 도미누스 관련 부정 기사  ·  매시간", [
     ["도미누스_투자기업","감지할 포트폴리오 회사명"],
@@ -102,87 +77,38 @@ const GROUPS=[
     ["공모_제외","‘공모’ 오탐 제외어"] ]],
 ];
 
-// ── 상태 ──
-let TOKEN=localStorage.getItem("lpf_token")||"";
-let rawLines=[], sha="", busy=false;
+let rawLines=[], busy=false;
 
-// ── UTF-8 base64 ──
-const b64enc=s=>btoa(unescape(encodeURIComponent(s)));
-const b64dec=b=>decodeURIComponent(escape(atob((b||"").replace(/\n/g,""))));
-
-// ── YAML(단순) 파싱 ──
-function parseYaml(text){
-  const data={}; let key=null;
-  for(const raw of text.split("\n")){
-    const line=raw.replace(/\r$/,""), s=line.trim();
+function parseYaml(text){ const data={}; let key=null;
+  for(const raw of text.split("\n")){ const line=raw.replace(/\r$/,""), s=line.trim();
     if(!s||s.startsWith("#")) continue;
     if(!/^\s/.test(line) && s.endsWith(":")){ key=s.slice(0,-1).trim(); data[key]=[]; }
-    else if(s.startsWith("-") && key!=null){
-      let it=s.slice(1).trim();
+    else if(s.startsWith("-") && key!=null){ let it=s.slice(1).trim();
       if(it.length>=2 && (it[0]==='"'||it[0]==="'") && it[it.length-1]===it[0]) it=it.slice(1,-1);
-      if(it) data[key].push(it);
-    }
-  }
-  return data;
-}
-const itemVal=line=>{ let v=line.trim().slice(1).trim();
-  if(v.length>=2 && (v[0]==='"'||v[0]==="'") && v[v.length-1]===v[0]) v=v.slice(1,-1); return v; };
-function escVal(w){ return (w!==w.trim()||w.includes(":")||/^[-#]/.test(w)) ? '"'+w+'"' : w; }
-
-// ── 블록(키 아래 항목 줄) 찾기 ──
-function findBlock(lines,key){
-  let ki=-1;
-  const re=new RegExp("^"+key.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"\\s*:\\s*$");
+      if(it) data[key].push(it); } } return data; }
+const itemVal=line=>{ let v=line.trim().slice(1).trim(); if(v.length>=2&&(v[0]==='"'||v[0]==="'")&&v[v.length-1]===v[0]) v=v.slice(1,-1); return v; };
+const escVal=w=>(w!==w.trim()||w.includes(":")||/^[-#]/.test(w))?'"'+w+'"':w;
+function findBlock(lines,key){ let ki=-1; const re=new RegExp("^"+key.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"\\s*:\\s*$");
   for(let i=0;i<lines.length;i++){ if(re.test(lines[i].replace(/\r$/,""))){ ki=i; break; } }
-  if(ki<0) return null;
-  let indent="  ", items=[], j=ki+1;
-  for(; j<lines.length; j++){
-    const s=lines[j];
-    if(/^\S/.test(s)) break;                 // 다음 최상위 키/주석
-    if(/^\s+-\s/.test(s)){ items.push(j); indent=s.slice(0,s.length-s.trimStart().length); }
-  }
-  return {ki, items, indent};
-}
-function addWord(lines,key,word){
-  const b=findBlock(lines,key); if(!b) return {changed:false};
-  const existing=new Set(b.items.map(i=>itemVal(lines[i])));
-  if(existing.has(word)) return {changed:false, skipped:true};
-  const at=(b.items.length? b.items[b.items.length-1]+1 : b.ki+1);
-  lines.splice(at,0,`${b.indent}- ${escVal(word)}`);
-  return {changed:true};
-}
-function removeWord(lines,key,word){
-  const b=findBlock(lines,key); if(!b) return {changed:false};
-  for(let k=b.items.length-1;k>=0;k--){ if(itemVal(lines[b.items[k]])===word){ lines.splice(b.items[k],1); return {changed:true}; } }
-  return {changed:false};
-}
+  if(ki<0) return null; let indent="  ", items=[];
+  for(let j=ki+1;j<lines.length;j++){ const s=lines[j]; if(/^\S/.test(s)) break;
+    if(/^\s+-\s/.test(s)){ items.push(j); indent=s.slice(0,s.length-s.trimStart().length); } } return {ki,items,indent}; }
+function addLocal(lines,key,word){ const b=findBlock(lines,key); if(!b) return false;
+  if(new Set(b.items.map(i=>itemVal(lines[i]))).has(word)) return false;
+  const at=b.items.length?b.items[b.items.length-1]+1:b.ki+1; lines.splice(at,0,`${b.indent}- ${escVal(word)}`); return true; }
+function removeLocal(lines,key,word){ const b=findBlock(lines,key); if(!b) return false;
+  for(let k=b.items.length-1;k>=0;k--){ if(itemVal(lines[b.items[k]])===word){ lines.splice(b.items[k],1); return true; } } return false; }
 
-// ── GitHub API ──
-async function gh(method,body){
-  const res=await fetch(API+(method==="GET"?`?ref=${BRANCH}`:""),{
-    method, headers:{ "Authorization":"Bearer "+TOKEN, "Accept":"application/vnd.github+json", "X-GitHub-Api-Version":"2022-11-28" },
-    body: body?JSON.stringify(body):undefined });
-  if(!res.ok){ const t=await res.text(); const e=new Error(t); e.status=res.status; throw e; }
-  return res.json();
-}
 async function load(){
-  const j=await gh("GET"); sha=j.sha; rawLines=b64dec(j.content).split("\n"); render();
+  const r=await fetch(WORKER+"/filters"); const j=await r.json();
+  if(!j.ok) throw new Error(j.error||"불러오기 실패");
+  rawLines=j.text.split("\n"); render();
+  document.getElementById("state").textContent="연결됨";
+  document.getElementById("app").classList.remove("hidden");
+  document.getElementById("msg").classList.add("hidden");
 }
-async function commit(msg){
-  const text=rawLines.join("\n");
-  let attempt=0;
-  while(true){
-    try{ const j=await gh("PUT",{ message:msg, content:b64enc(text), sha, branch:BRANCH }); sha=j.content.sha; return; }
-    catch(e){ if(e.status===409 && attempt<1){ attempt++; const cur=await gh("GET"); sha=cur.sha;
-        // 충돌: 최신본에 다시 적용은 생략하고 최신 sha로 재시도(내용은 우리가 방금 편집한 rawLines 기준)
-        continue; } throw e; }
-  }
-}
-
-// ── 렌더 ──
 function render(){
   const data=parseYaml(rawLines.join("\n"));
-  document.getElementById("repoLabel").textContent=`${OWNER}/${REPO}`;
   const root=document.getElementById("lists"); root.innerHTML="";
   for(const [cat,lists] of GROUPS){
     const h=document.createElement("div"); h.className="cat"; h.textContent=cat; root.appendChild(h);
@@ -194,9 +120,8 @@ function render(){
       const chips=document.createElement("div"); chips.className="chips";
       for(const w of words){
         const c=document.createElement("span"); c.className="chip";
-        const label=document.createElement("span"); label.textContent = (w!==w.trim()? "␣"+w.trim()+"␣" : w);
-        const x=document.createElement("button"); x.textContent="×"; x.title="제거";
-        x.onclick=()=>doEdit(key,"remove",w);
+        const label=document.createElement("span"); label.textContent=(w!==w.trim()?"␣"+w.trim()+"␣":w);
+        const x=document.createElement("button"); x.textContent="×"; x.title="제거"; x.onclick=()=>doEdit(key,"remove",w);
         c.appendChild(label); c.appendChild(x); chips.appendChild(c);
       }
       card.appendChild(chips);
@@ -210,47 +135,30 @@ function render(){
     }
   }
 }
-
-// ── 편집 실행(즉시 커밋) ──
 async function doEdit(key,op,word){
   if(busy) return; busy=true; document.getElementById("app").classList.add("busy");
+  const backup=rawLines.slice();
   try{
-    const backup=rawLines.slice();
-    const r = op==="add" ? addWord(rawLines,key,word) : removeWord(rawLines,key,word);
-    if(!r.changed){ toast(r.skipped?`이미 있음: ${word}`:`대상 없음: ${word}`); rawLines=backup; return; }
+    const changed = op==="add" ? addLocal(rawLines,key,word) : removeLocal(rawLines,key,word);
+    if(!changed){ toast(op==="add"?`이미 있음: ${word}`:`대상 없음: ${word}`); rawLines=backup; return; }
     render();
-    await commit(`필터 편집(웹): ${key} ${op==="add"?"추가":"제거"} '${word}'`);
+    const r=await fetch(WORKER+"/edit",{ method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({list:key,op,word}) });
+    const j=await r.json();
+    if(!j.ok) throw new Error(j.error||"저장 실패");
     toast(`저장됨 · ${key} ${op==="add"?"추가":"제거"} '${word}'`,"ok");
   }catch(e){
-    toast("저장 실패: "+errMsg(e),"err");
-    try{ await load(); }catch(_){}
+    toast("저장 실패: "+String(e.message||e).slice(0,80),"err");
+    try{ await load(); }catch(_){ rawLines=backup; render(); }
   }finally{ busy=false; document.getElementById("app").classList.remove("busy"); }
 }
-function errMsg(e){ if(e.status===401||e.status===403) return "토큰 권한 오류(Contents 쓰기 권한 확인)"; if(e.status===404) return "저장소/파일 접근 불가(토큰 저장소 선택 확인)"; return (e.message||"").slice(0,80); }
+let tt; function toast(m,cls=""){ const el=document.getElementById("toast"); el.textContent=m; el.className="show "+cls; clearTimeout(tt); tt=setTimeout(()=>el.className="",2600); }
+function fail(m){ const el=document.getElementById("msg"); el.textContent=m; el.classList.remove("hidden"); document.getElementById("app").classList.add("hidden"); document.getElementById("state").textContent="오류"; }
 
-// ── 토스트 ──
-let tt; function toast(msg,cls=""){ const el=document.getElementById("toast"); el.textContent=msg; el.className="show "+cls; clearTimeout(tt); tt=setTimeout(()=>el.className="",2600); }
-
-// ── 토큰 화면 전환 ──
-function showSetup(){ document.getElementById("setup").classList.remove("hidden"); document.getElementById("app").classList.add("hidden"); document.getElementById("tokenInput").value=""; document.getElementById("setupErr").textContent=""; }
-function showApp(){ document.getElementById("setup").classList.add("hidden"); document.getElementById("app").classList.remove("hidden"); }
-document.getElementById("patLink").href="https://github.com/settings/personal-access-tokens/new";
-
-document.getElementById("btnSaveToken").onclick=async()=>{
-  const t=document.getElementById("tokenInput").value.trim();
-  if(!t){ document.getElementById("setupErr").textContent="토큰을 붙여넣어 주세요."; return; }
-  TOKEN=t;
-  try{ await load(); localStorage.setItem("lpf_token",t); document.getElementById("tokState").textContent="🔑 토큰 설정됨"; showApp(); toast("연결됨","ok"); }
-  catch(e){ TOKEN=""; document.getElementById("setupErr").textContent="연결 실패: "+errMsg(e); }
-};
-document.getElementById("btnToken").onclick=showSetup;
-document.getElementById("btnReload").onclick=async()=>{ try{ await load(); toast("새로고침됨"); }catch(e){ toast("실패: "+errMsg(e),"err"); } };
-
-// ── 시작 ──
+document.getElementById("btnReload").onclick=async()=>{ try{ await load(); toast("새로고침됨"); }catch(e){ toast("실패: "+e.message,"err"); } };
 (async()=>{
-  if(!TOKEN){ document.getElementById("tokState").textContent="토큰 필요"; showSetup(); return; }
-  document.getElementById("tokState").textContent="🔑 토큰 설정됨";
-  try{ await load(); showApp(); }catch(e){ toast("연결 실패: "+errMsg(e),"err"); showSetup(); }
+  if(WORKER.includes("__WORKER")){ fail("백엔드 주소가 아직 설정되지 않았습니다. 관리자에게 문의하세요."); return; }
+  try{ await load(); }catch(e){ fail("백엔드 연결 실패: "+String(e.message||e)+" — 잠시 후 새로고침 해보세요."); }
 })();
 </script>
 </body>
